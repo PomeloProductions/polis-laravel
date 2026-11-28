@@ -8,8 +8,9 @@ namespace Polis\Plugins;
  * The Polis backend plugin contract.
  *
  * A plugin is a self-contained bundle of capabilities (bindings, listeners,
- * observers, routes, migrations, config, validators, policies, and — in a
- * future iteration — entity types) that a consumer application opts into by
+ * observers, routes, migrations, config, validators, policies, seeded statistic
+ * definitions, and — in a future iteration — entity types) that a consumer
+ * application opts into by
  * listing its class string in `config('plugins.enabled')`.
  *
  * Plugins are discovered and applied by {@see PluginManager}, which is booted

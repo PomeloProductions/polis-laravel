@@ -202,6 +202,27 @@ final class PluginManager
     }
 
     /**
+     * Aggregated statistic definition specs across all plugins, in declaration
+     * order (base + derived). Exposed for introspection and consumed by
+     * {@see applyStatistics()}.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function aggregatedStatistics(): array
+    {
+        $this->discover();
+
+        $specs = [];
+        foreach ($this->registrars as $registrar) {
+            foreach ($registrar->getStatistics() as $spec) {
+                $specs[] = $spec;
+            }
+        }
+
+        return $specs;
+    }
+
+    /**
      * Aggregated recorded entity-type declarations. STUB — no registry consumes
      * these yet; exposed for the follow-up that builds the entity-type registry.
      *
@@ -278,6 +299,51 @@ final class PluginManager
                 $loadMigrationsFrom($path);
             }
         }
+    }
+
+    /**
+     * Seed every plugin-declared statistic definition into the host app,
+     * idempotently. Intended to run AFTER plugin migrations are applied, so the
+     * `statistics` table exists; the seeder is itself a no-op when it does not.
+     *
+     * Base (count/sum) statistics are upserted by name first, then derived
+     * statistics whose operands reference those base stats BY NAME are resolved
+     * to ids. Safe to call repeatedly — upserts never duplicate.
+     *
+     * The Statistic (and optional StatisticFilter) model classes default to the
+     * consumer's `App\Models\Statistic\*`, overridable via
+     * `config('plugins.statistics.model')` / `config('plugins.statistics.filter_model')`
+     * so the hook stays host-agnostic and testable.
+     */
+    public function applyStatistics(): void
+    {
+        $specs = $this->aggregatedStatistics();
+
+        if ($specs === []) {
+            return;
+        }
+
+        $this->statisticSeeder()->seed($specs);
+    }
+
+    private function statisticSeeder(): PluginStatisticSeeder
+    {
+        $config = $this->config();
+
+        $model = (string) $config->get(
+            'plugins.statistics.model',
+            'App\\Models\\Statistic\\Statistic',
+        );
+
+        $filterModel = $config->get(
+            'plugins.statistics.filter_model',
+            'App\\Models\\Statistic\\StatisticFilter',
+        );
+
+        return new PluginStatisticSeeder(
+            $model,
+            $filterModel === null ? null : (string) $filterModel,
+        );
     }
 
     /**

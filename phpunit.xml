@@ -190,6 +190,7 @@
       <file>./tests/Unit/Validation/ValidationMatrixTest.php</file>
       <!-- Plugin system (standalone-runnable). -->
       <file>./tests/Unit/Plugins/PluginManagerTest.php</file>
+      <file>./tests/Unit/Plugins/PluginStatisticSeedingTest.php</file>
     </testsuite>
 
     <!--
