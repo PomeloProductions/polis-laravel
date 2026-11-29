@@ -67,6 +67,11 @@ final class PluginServiceProvider extends ServiceProvider
         // directory is loaded so its migrations just run on `migrate`.
         $manager->applyMigrations(fn (string $path) => $this->loadMigrationsFrom($path));
 
+        // Seed plugin-declared statistic definitions. Runs after the migration
+        // paths are wired; the seeder no-ops until the `statistics` table exists
+        // (e.g. a boot before `migrate`) and is idempotent on every boot after.
+        $manager->applyStatistics();
+
         // Namespaced plugin config under plugin.<key>.*
         $manager->applyConfig();
 

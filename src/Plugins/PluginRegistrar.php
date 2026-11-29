@@ -108,6 +108,48 @@ interface PluginRegistrar
     public function policies(array $modelToPolicy): static;
 
     /**
+     * Declare STATISTIC definitions this plugin seeds into the host app.
+     *
+     * Each spec describes either a base statistic or a derived statistic:
+     *
+     *  - Base (kind = 'count'):
+     *      [
+     *        'name'       => 'Plays',               // required, the upsert key
+     *        'kind'       => 'count',               // optional (default 'count')
+     *        'model'      => 'play',                // host-defined target model id
+     *        'relation'   => 'plays',               // optional (default '')
+     *        'measure'    => ['aggregate' => 'count']           // or
+     *                        ['aggregate' => 'sum', 'column' => 'score', 'target' => [...]],
+     *        'dimensions' => [...],                 // optional extra axes (json)
+     *        'joins'      => [...],                 // optional declarative joins (json)
+     *        'filters'    => [                      // optional StatisticFilter rows
+     *          ['field' => 'status', 'operator' => '=', 'value' => 'won'],
+     *        ],
+     *        'public'     => true,                  // optional (default false)
+     *      ]
+     *
+     *  - Derived (kind = 'derived'):
+     *      [
+     *        'name'               => 'Win Ratio',
+     *        'kind'               => 'derived',
+     *        'derived_definition' => [
+     *          'operation' => 'ratio',
+     *          // operands reference BASE stats BY NAME; resolved to ids at seed
+     *          'operands'  => ['Wins', 'Plays'],
+     *        ],
+     *      ]
+     *
+     * Specs are seeded idempotently by {@see PluginManager::applyStatistics()}
+     * (upsert by `name`) AFTER plugin migrations are applied; a derived spec's
+     * operand names are resolved to the seeded base statistics' ids. Accepts an
+     * array of specs or a callable returning that array (so a plugin can defer
+     * building specs until boot). Multiple calls append.
+     *
+     * @param  array<int, array<string, mixed>>|callable(): array<int, array<string, mixed>>  $specs
+     */
+    public function statistics(array|callable $specs): static;
+
+    /**
      * Declare an entity type this plugin introduces (future entity-type
      * registry; see the 0.3 roadmap generalizing User -> Entity). Accepted and
      * recorded now so plugin authors can target a stable signature, but the

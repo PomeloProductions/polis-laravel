@@ -47,6 +47,9 @@ final class DefaultPluginRegistrar implements PluginRegistrar
     /** @var array<string, array<string, mixed>> */
     private array $entityTypes = [];
 
+    /** @var array<int, array<string, mixed>> Collected statistic definition specs (base + derived). */
+    private array $statistics = [];
+
     public function __construct(private readonly string $pluginKey) {}
 
     public function bindings(array $contractToConcrete): static
@@ -128,6 +131,19 @@ final class DefaultPluginRegistrar implements PluginRegistrar
         return $this;
     }
 
+    public function statistics(array|callable $specs): static
+    {
+        $resolved = is_callable($specs) ? $specs() : $specs;
+
+        foreach ($resolved as $spec) {
+            if (is_array($spec)) {
+                $this->statistics[] = $spec;
+            }
+        }
+
+        return $this;
+    }
+
     public function pluginKey(): string
     {
         return $this->pluginKey;
@@ -185,5 +201,11 @@ final class DefaultPluginRegistrar implements PluginRegistrar
     public function getEntityTypes(): array
     {
         return $this->entityTypes;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function getStatistics(): array
+    {
+        return $this->statistics;
     }
 }
