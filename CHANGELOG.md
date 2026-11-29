@@ -7,6 +7,14 @@
 * **dashboard:** map expired/invalid JWTs to an explicit 401 in the exception handler, placed before the generic JWTException case so the 401 contract is regression-proof against future reordering of the switch
 * **dashboard:** allow `expand[user]` on the organization-managers index request so the dashboard can list managers alongside their user in a single call (previously any expand threw an AuthorizationException / 403)
 
+## [0.16.0](https://github.com/PomeloProductions/polis-laravel/compare/v0.15.1...v0.16.0) (2026-11-29)
+
+
+### Features
+
+* add statistic-definition seeding to the plugin contract ([159ba46](https://github.com/PomeloProductions/polis-laravel/commit/159ba46f57c479a8bb1ab02b3c3674fad7403b2e))
+* add statistic-definition seeding to the plugin contract ([5131679](https://github.com/PomeloProductions/polis-laravel/commit/5131679b83feb72364bbb8c9fc8308d23f113004))
+
 ## [0.15.1](https://github.com/PomeloProductions/polis-laravel/compare/v0.15.0...v0.15.1) (2026-11-02)
 
 
