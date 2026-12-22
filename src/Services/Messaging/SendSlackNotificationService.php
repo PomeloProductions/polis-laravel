@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Polis\Services\Messaging;
 
 use App\Models\Messaging\Message;
-use JoliCode\Slack\ClientFactory;
+use Illuminate\Support\Facades\Http;
 use Polis\Contracts\Models\Messaging\CanReceiveMessageContract;
 use Polis\Contracts\Models\Messaging\CanReceiveSlackNotificationsContract;
 use Polis\Contracts\Services\Messaging\SendSlackNotificationServiceContract;
@@ -18,8 +18,6 @@ class SendSlackNotificationService implements SendSlackNotificationServiceContra
     public function sendMessage(CanReceiveMessageContract $receiver, Message $message): bool
     {
         if ($receiver instanceof CanReceiveSlackNotificationsContract && $receiver->canReceiveMessage($message)) {
-
-            $slackClient = ClientFactory::create($receiver->getSlackKey($message));
 
             $data = [
                 'username' => config('polis.slack.username', config('app.name', 'Polis')),
@@ -38,9 +36,11 @@ class SendSlackNotificationService implements SendSlackNotificationServiceContra
                 ]);
             }
 
-            $slackClient->chatPostMessage($data);
+            $response = Http::asForm()
+                ->withToken($receiver->getSlackKey($message))
+                ->post('https://slack.com/api/chat.postMessage', $data);
 
-            return true;
+            return $response->successful() && $response->json('ok') === true;
         }
 
         return false;

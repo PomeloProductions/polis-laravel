@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace Polis\Tests\Unit\Services\Messaging;
 
 use App\Models\Messaging\Message;
-use JoliCode\Slack\Api\Client as SlackApiClient;
-use JoliCode\Slack\ClientFactory;
+use Illuminate\Config\Repository;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Mockery;
-use PHPUnit\Framework\Attributes\PreserveGlobalState;
-use PHPUnit\Framework\Attributes\RunInSeparateProcess;
-use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Polis\Contracts\Models\Messaging\CanReceiveMessageContract;
 use Polis\Contracts\Models\Messaging\CanReceiveSlackNotificationsContract;
 use Polis\Services\Messaging\SendSlackNotificationService;
 use Polis\Tests\TestCase;
@@ -18,18 +17,19 @@ use Polis\Tests\TestCase;
 /**
  * Tests for {@see SendSlackNotificationService}.
  *
- * The 0.2.0 release de-hardcodes the Slack `username` (previously the
- * literal string `Pomelo Productions Monitoring Bot`) and reads it from
- * `config('polis.slack.username', config('app.name'))` so each consumer
- * app appears under its own brand. This test pins that resolution path
- * so a future regression of the hardcoded string is caught at CI.
+ * As of the jolicode/slack-php-api removal, the service posts to the Slack
+ * Web API `chat.postMessage` endpoint directly via Laravel's HTTP client
+ * (Illuminate\Support\Facades\Http). jolicode transitively pinned
+ * jane-php/open-api-runtime ^7, which carried an unpatchable CVE that failed
+ * downstream `composer audit` gates; the dependency was dropped entirely.
  *
- * Strategy: alias-mock JoliCode\Slack\ClientFactory so its static
- * ::create() returns a Mockery client that captures the chatPostMessage
- * payload. Assert payload['username'] reflects config.
+ * These tests pin the wire format (endpoint URL, bearer auth, form payload)
+ * so the behavior-preserving swap is locked in, and additionally cover:
+ *   - the 0.2.0 de-hardcoded `username` resolution
+ *     (config('polis.slack.username', config('app.name'))),
+ *   - the boolean return contract for ok / non-ok Slack responses,
+ *   - the non-receiver guard path returning false without any HTTP call.
  */
-#[RunTestsInSeparateProcesses]
-#[PreserveGlobalState(false)]
 final class SendSlackNotificationServiceTest extends TestCase
 {
     protected function setUp(): void
@@ -41,18 +41,73 @@ final class SendSlackNotificationServiceTest extends TestCase
         // package's Polis\Models\Messaging\Message is the real concrete;
         // the fixture autoloader provided by Polis\Tests\Fixtures aliases
         // it under App\* when not already present.
-        if (! class_exists(\App\Models\Messaging\Message::class, false)) {
+        if (! class_exists(Message::class, false)) {
             class_alias(
                 \Polis\Models\Messaging\Message::class,
-                \App\Models\Messaging\Message::class,
+                Message::class,
             );
         }
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
+    public function test_posts_to_slack_chat_post_message_with_bearer_token_and_payload(): void
+    {
+        Http::fake([
+            'slack.com/api/chat.postMessage' => Http::response(['ok' => true], 200),
+        ]);
+
+        config(['polis.slack.username' => 'Custom Bot Name']);
+
+        $receiver = $this->receiver();
+        $message = $this->message('hello');
+
+        $service = new SendSlackNotificationService;
+        $result = $service->sendMessage($receiver, $message);
+
+        $this->assertTrue($result);
+
+        Http::assertSent(function (Request $request) {
+            return $request->url() === 'https://slack.com/api/chat.postMessage'
+                && $request->hasHeader('Authorization', 'Bearer test-slack-key')
+                && $request->isForm()
+                && $request['channel'] === '#alerts'
+                && $request['text'] === 'hello'
+                && $request['username'] === 'Custom Bot Name';
+        });
+    }
+
+    public function test_includes_mrkdwn_blocks_when_slack_text_present(): void
+    {
+        Http::fake([
+            'slack.com/api/chat.postMessage' => Http::response(['ok' => true], 200),
+        ]);
+
+        $receiver = $this->receiver();
+        $message = $this->message('subject', ['slack_text' => 'some *bold* text']);
+
+        $service = new SendSlackNotificationService;
+        $service->sendMessage($receiver, $message);
+
+        Http::assertSent(function (Request $request) {
+            $expectedBlocks = json_encode([
+                [
+                    'type' => 'text',
+                    'text' => [
+                        'type' => 'mrkdwn',
+                        'text' => 'some *bold* text',
+                    ],
+                ],
+            ]);
+
+            return $request['blocks'] === $expectedBlocks;
+        });
+    }
+
     public function test_username_falls_back_to_app_name_when_polis_slack_username_key_absent(): void
     {
+        Http::fake([
+            'slack.com/api/chat.postMessage' => Http::response(['ok' => true], 200),
+        ]);
+
         // Simulate a consumer that never set POLIS_SLACK_USERNAME — the
         // merged config slot is absent and the service-under-test must
         // fall back to app.name. This is the realistic "no override" path.
@@ -64,71 +119,98 @@ final class SendSlackNotificationServiceTest extends TestCase
         if (isset($all['polis']['slack']['username'])) {
             unset($all['polis']['slack']['username']);
         }
-        $this->app->instance('config', new \Illuminate\Config\Repository($all));
+        $this->app->instance('config', new Repository($all));
         config(['app.name' => 'My Consumer App']);
 
-        $payload = $this->captureChatPostPayload();
+        $service = new SendSlackNotificationService;
+        $service->sendMessage($this->receiver(), $this->message('hello'));
 
-        $this->assertSame('My Consumer App', $payload['username']);
+        Http::assertSent(fn (Request $request) => $request['username'] === 'My Consumer App');
     }
 
-    #[RunInSeparateProcess]
-    #[PreserveGlobalState(false)]
     public function test_username_uses_polis_slack_username_when_set(): void
     {
+        Http::fake([
+            'slack.com/api/chat.postMessage' => Http::response(['ok' => true], 200),
+        ]);
+
         config([
             'polis.slack.username' => 'Custom Bot Name',
             'app.name' => 'Should Not Be Used',
         ]);
 
-        $payload = $this->captureChatPostPayload();
+        $service = new SendSlackNotificationService;
+        $service->sendMessage($this->receiver(), $this->message('hello'));
 
-        $this->assertSame('Custom Bot Name', $payload['username']);
+        Http::assertSent(fn (Request $request) => $request['username'] === 'Custom Bot Name');
+    }
+
+    public function test_returns_false_when_slack_reports_not_ok(): void
+    {
+        // Slack signals failures as HTTP 200 with {"ok": false, ...}.
+        Http::fake([
+            'slack.com/api/chat.postMessage' => Http::response(['ok' => false, 'error' => 'channel_not_found'], 200),
+        ]);
+
+        $service = new SendSlackNotificationService;
+        $result = $service->sendMessage($this->receiver(), $this->message('hello'));
+
+        $this->assertFalse($result);
+    }
+
+    public function test_returns_false_when_slack_returns_http_error(): void
+    {
+        Http::fake([
+            'slack.com/api/chat.postMessage' => Http::response(['ok' => false], 500),
+        ]);
+
+        $service = new SendSlackNotificationService;
+        $result = $service->sendMessage($this->receiver(), $this->message('hello'));
+
+        $this->assertFalse($result);
+    }
+
+    public function test_returns_false_and_sends_nothing_for_non_slack_receiver(): void
+    {
+        Http::fake();
+
+        // A receiver that satisfies the base contract but is NOT a
+        // CanReceiveSlackNotificationsContract must short-circuit to false
+        // without issuing any HTTP request.
+        $receiver = Mockery::mock(CanReceiveMessageContract::class);
+
+        $service = new SendSlackNotificationService;
+        $result = $service->sendMessage($receiver, $this->message('hello'));
+
+        $this->assertFalse($result);
+        Http::assertNothingSent();
     }
 
     /**
-     * Drives the service-under-test and returns the payload that would
-     * have been sent to chatPostMessage.
-     *
-     * Uses Mockery alias mocking to intercept the static
-     * ClientFactory::create call. Each caller carries RunInSeparateProcess
-     * because alias mocks survive only for the process lifetime and
-     * pollute subsequent autoload lookups otherwise.
+     * Builds a Slack-capable receiver mock.
      */
-    private function captureChatPostPayload(): array
+    private function receiver(): CanReceiveSlackNotificationsContract
     {
-        $captured = [];
-
-        $slackClient = Mockery::mock(SlackApiClient::class);
-        $slackClient->shouldReceive('chatPostMessage')
-            ->once()
-            ->andReturnUsing(function (array $data) use (&$captured) {
-                $captured = $data;
-
-                return null;
-            });
-
-        $factory = Mockery::mock('alias:'.ClientFactory::class);
-        $factory->shouldReceive('create')
-            ->once()
-            ->with('test-slack-key')
-            ->andReturn($slackClient);
-
         $receiver = Mockery::mock(CanReceiveSlackNotificationsContract::class);
         $receiver->shouldReceive('canReceiveMessage')->andReturn(true);
         $receiver->shouldReceive('getSlackKey')->andReturn('test-slack-key');
         $receiver->shouldReceive('getSlackChannel')->andReturn('#alerts');
 
+        return $receiver;
+    }
+
+    /**
+     * Builds a message mock with the given subject and optional data.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function message(string $subject, array $data = []): Message
+    {
         $message = Mockery::mock(Message::class);
-        $message->shouldReceive('getAttribute')->with('subject')->andReturn('hello');
-        $message->subject = 'hello';
-        $message->data = [];
+        $message->shouldReceive('getAttribute')->with('subject')->andReturn($subject);
+        $message->subject = $subject;
+        $message->data = $data;
 
-        $service = new SendSlackNotificationService;
-        $result = $service->sendMessage($receiver, $message);
-
-        $this->assertTrue($result);
-
-        return $captured;
+        return $message;
     }
 }
