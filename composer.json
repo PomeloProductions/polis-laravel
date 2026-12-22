@@ -54,7 +54,6 @@
         "illuminate/queue": "^13.0",
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",
-        "jolicode/slack-php-api": "^4.0",
         "kreait/laravel-firebase": "^7.1",
         "laravel-notification-channels/fcm": "^6.1",
         "laravel-notification-channels/twilio": "^4.0",
