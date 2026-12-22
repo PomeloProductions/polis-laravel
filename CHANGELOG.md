@@ -7,6 +7,14 @@
 * **dashboard:** map expired/invalid JWTs to an explicit 401 in the exception handler, placed before the generic JWTException case so the 401 contract is regression-proof against future reordering of the switch
 * **dashboard:** allow `expand[user]` on the organization-managers index request so the dashboard can list managers alongside their user in a single call (previously any expand threw an AuthorizationException / 403)
 
+## [0.16.1](https://github.com/PomeloProductions/polis-laravel/compare/v0.16.0...v0.16.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* replace jolicode/slack-php-api with Laravel HTTP client (drops jane-php CVE dep) ([faef6f7](https://github.com/PomeloProductions/polis-laravel/commit/faef6f7b513939319ad014927c0c4eb5a4fff64f))
+* replace jolicode/slack-php-api with Laravel HTTP client (drops jane-php CVE dep) ([2437bb7](https://github.com/PomeloProductions/polis-laravel/commit/2437bb709745f6474521f9c6faa0e557b156ca2d))
+
 ## [0.16.0](https://github.com/PomeloProductions/polis-laravel/compare/v0.15.1...v0.16.0) (2026-11-29)
 
 
