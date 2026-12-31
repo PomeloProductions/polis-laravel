@@ -7,6 +7,14 @@
 * **dashboard:** map expired/invalid JWTs to an explicit 401 in the exception handler, placed before the generic JWTException case so the 401 contract is regression-proof against future reordering of the switch
 * **dashboard:** allow `expand[user]` on the organization-managers index request so the dashboard can list managers alongside their user in a single call (previously any expand threw an AuthorizationException / 403)
 
+## [0.16.2](https://github.com/PomeloProductions/polis-laravel/compare/v0.16.1...v0.16.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* replace ezyang/htmlpurifier with symfony/html-sanitizer for email body sanitization ([2e0467a](https://github.com/PomeloProductions/polis-laravel/commit/2e0467acd0d6c8dad5a0aaf4550d8aac7914a58e))
+* replace ezyang/htmlpurifier with symfony/html-sanitizer for email body sanitization ([fa3c4be](https://github.com/PomeloProductions/polis-laravel/commit/fa3c4be0b956b3aed7086b288c4849e377c2c9c1))
+
 ## [0.16.1](https://github.com/PomeloProductions/polis-laravel/compare/v0.16.0...v0.16.1) (2026-12-22)
 
 
