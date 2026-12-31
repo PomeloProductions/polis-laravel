@@ -181,6 +181,93 @@ final class EmailTemplateRenderingServiceTest extends TestCase
         $this->assertStringContainsString('&lt;script&gt;', $rendered->bodyHtml);
     }
 
+    public function test_html_sanitization_strips_iframe_object_embed_and_style(): void
+    {
+        $repo = Mockery::mock(EmailTemplateRepositoryContract::class);
+        $repo->shouldReceive('findByKey')
+            ->with('xss3', null)
+            ->andReturn($this->makeEmailTemplate(
+                'OK',
+                '<p>Before</p>'
+                .'<iframe src="https://evil.example/x"></iframe>'
+                .'<object data="evil.swf"></object>'
+                .'<embed src="evil.swf">'
+                .'<style>body{display:none}</style>'
+                .'<p>After</p>',
+            ));
+        $svc = new EmailTemplateRenderingService($repo, []);
+
+        $rendered = $svc->render('xss3', []);
+
+        $this->assertStringNotContainsString('<iframe', $rendered->bodyHtml);
+        $this->assertStringNotContainsString('<object', $rendered->bodyHtml);
+        $this->assertStringNotContainsString('<embed', $rendered->bodyHtml);
+        $this->assertStringNotContainsString('<style', $rendered->bodyHtml);
+        // Allowlisted content around the stripped elements survives.
+        $this->assertStringContainsString('<p>Before</p>', $rendered->bodyHtml);
+        $this->assertStringContainsString('<p>After</p>', $rendered->bodyHtml);
+    }
+
+    public function test_html_sanitization_strips_data_uri_image_src(): void
+    {
+        $repo = Mockery::mock(EmailTemplateRepositoryContract::class);
+        $repo->shouldReceive('findByKey')
+            ->with('xss4', null)
+            ->andReturn($this->makeEmailTemplate(
+                'OK',
+                '<img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" alt="x">'
+                .'<img src="https://cdn.example/logo.png" alt="logo">',
+            ));
+        $svc = new EmailTemplateRenderingService($repo, []);
+
+        $rendered = $svc->render('xss4', []);
+
+        // The data: scheme image loses its src; the https image keeps it.
+        $this->assertStringNotContainsString('data:image', $rendered->bodyHtml);
+        $this->assertStringContainsString('https://cdn.example/logo.png', $rendered->bodyHtml);
+    }
+
+    public function test_anchors_are_forced_to_target_blank_with_noopener_nofollow(): void
+    {
+        $repo = Mockery::mock(EmailTemplateRepositoryContract::class);
+        $repo->shouldReceive('findByKey')
+            ->with('links', null)
+            ->andReturn($this->makeEmailTemplate(
+                'OK',
+                '<a href="https://example.com/path">visit</a>',
+            ));
+        $svc = new EmailTemplateRenderingService($repo, []);
+
+        $rendered = $svc->render('links', []);
+
+        $this->assertStringContainsString('href="https://example.com/path"', $rendered->bodyHtml);
+        $this->assertStringContainsString('target="_blank"', $rendered->bodyHtml);
+        // rel must carry BOTH noopener and nofollow tokens.
+        $this->assertMatchesRegularExpression('/rel="[^"]*noopener[^"]*"/', $rendered->bodyHtml);
+        $this->assertMatchesRegularExpression('/rel="[^"]*nofollow[^"]*"/', $rendered->bodyHtml);
+    }
+
+    public function test_allowlisted_formatting_tags_survive_sanitization(): void
+    {
+        $repo = Mockery::mock(EmailTemplateRepositoryContract::class);
+        $repo->shouldReceive('findByKey')
+            ->with('rich', null)
+            ->andReturn($this->makeEmailTemplate(
+                'OK',
+                '<h1>Title</h1><p><strong>Bold</strong> and <em>italic</em></p>'
+                .'<ul><li>one</li><li>two</li></ul>'
+                .'<blockquote>quote</blockquote><pre><code>x</code></pre>'
+                .'<table><thead><tr><th>H</th></tr></thead><tbody><tr><td>C</td></tr></tbody></table>',
+            ));
+        $svc = new EmailTemplateRenderingService($repo, []);
+
+        $rendered = $svc->render('rich', []);
+
+        foreach (['<h1>', '<strong>', '<em>', '<ul>', '<li>', '<blockquote>', '<pre>', '<code>', '<table>', '<thead>', '<tbody>', '<tr>', '<th>', '<td>'] as $tag) {
+            $this->assertStringContainsString($tag, $rendered->bodyHtml, "Expected allowlisted tag {$tag} to survive.");
+        }
+    }
+
     protected function tearDown(): void
     {
         Mockery::close();

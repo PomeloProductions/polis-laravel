@@ -8,6 +8,8 @@ use Polis\Contracts\Repositories\Messaging\EmailTemplateRepositoryContract;
 use Polis\Contracts\Services\Messaging\EmailTemplateRenderingServiceContract;
 use Polis\Exceptions\Messaging\TemplateNotFoundException;
 use Polis\Mail\RenderedEmail;
+use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
+use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
 /**
  * Renders runtime-editable email templates into a final subject+body pair.
@@ -36,24 +38,23 @@ use Polis\Mail\RenderedEmail;
  *
  * Email-safe HTML: this service does NOT execute scripts. Template body HTML
  * (with variables already interpolated and escaped) is passed through
- * HTMLPurifier with an allowlist of email-safe tags and attributes. Anything
- * outside the allowlist — including <script>, <iframe>, <object>, <embed>,
- * <style>, event-handler attributes, and javascript:/vbscript:/data: URL
- * schemes — is removed.
+ * symfony/html-sanitizer with an explicit allowlist of email-safe tags and
+ * attributes. Anything outside the allowlist — including <script>, <iframe>,
+ * <object>, <embed>, <style>, event-handler attributes, and
+ * javascript:/vbscript:/data: URL schemes — is removed.
  *
  * Untrusted variable values are additionally HTML-escaped before substitution
  * (interpolation pass) so that malicious values cannot inject markup at all;
- * HTMLPurifier then acts as a defense-in-depth pass over the final body.
+ * the sanitizer then acts as a defense-in-depth pass over the final body.
  */
 class EmailTemplateRenderingService implements EmailTemplateRenderingServiceContract
 {
     /**
-     * Cached HTMLPurifier_Config instance. Building the config from the
-     * allowlist is the expensive step (HTMLPurifier parses the spec on
-     * first build), so we reuse it across render() calls on the same
-     * service instance.
+     * Cached HtmlSanitizer instance. Building the sanitizer compiles the
+     * allowlist config, so we build it once and reuse it across render()
+     * calls on the same service instance (mirrors the old cached config).
      */
-    private ?\HTMLPurifier_Config $purifierConfig = null;
+    private ?HtmlSanitizer $sanitizer = null;
 
     /**
      * @param  array<string, array{subject: string, body_html: string}>  $defaultTemplates
@@ -112,45 +113,78 @@ class EmailTemplateRenderingService implements EmailTemplateRenderingServiceCont
 
     /**
      * Allowlist-based HTML sanitizer for email body output. Uses
-     * ezyang/htmlpurifier to enforce a fixed set of email-safe tags and
+     * symfony/html-sanitizer to enforce a fixed set of email-safe tags and
      * attributes. Anything outside the allowlist (script/iframe/object/embed/
      * style tags, on* event handlers, javascript:/vbscript:/data: URLs,
-     * unknown elements, etc.) is removed.
+     * unknown elements, etc.) is removed. The body context is used because
+     * the input is an email <body> fragment.
      */
     private function sanitizeHtml(string $html): string
     {
-        $config = $this->purifierConfig ??= $this->buildPurifierConfig();
-        $purifier = new \HTMLPurifier($config);
+        $sanitizer = $this->sanitizer ??= $this->buildSanitizer();
 
-        return $purifier->purify($html);
+        return $sanitizer->sanitizeFor('body', $html);
     }
 
     /**
-     * Build (and cache on the instance) the HTMLPurifier configuration.
-     * Disables the on-disk definition cache because emails are rendered
-     * live and we don't want to require a writable filesystem path.
+     * Build (and cache on the instance) the HtmlSanitizer with an explicit
+     * email-safe allowlist. Mirrors the previous HTMLPurifier config exactly:
+     *   - identical tag/attribute allowlist,
+     *   - every <a> forced to target="_blank" rel="noopener nofollow",
+     *   - link schemes limited to http/https/mailto/tel and media (img)
+     *     schemes limited to http/https so javascript:/vbscript:/data: URLs
+     *     are dropped.
+     * The sanitizer requires no writable filesystem path.
      */
-    private function buildPurifierConfig(): \HTMLPurifier_Config
+    private function buildSanitizer(): HtmlSanitizer
     {
-        $config = \HTMLPurifier_Config::createDefault();
-        // Skip on-disk cache; emails are rendered live and the package
-        // should not require a writable cache dir on consumers.
-        $config->set('Cache.DefinitionImpl', null);
-        // Allowlist: standard email-safe tags + attributes.
-        $config->set('HTML.Allowed',
-            'p,br,strong,em,b,i,u,a[href|title|target],'
-            .'h1,h2,h3,h4,h5,h6,'
-            .'ul,ol,li,'
-            .'blockquote,code,pre,'
-            .'img[src|alt|title|width|height],'
-            .'table,thead,tbody,tr,td,th'
-        );
-        // Force target=_blank + rel=noopener/nofollow on all anchors so a
-        // hijacked link in a template body cannot navigate the host frame
-        // or leak referrer-credentials to attacker-controlled pages.
-        $config->set('HTML.TargetBlank', true);
-        $config->set('HTML.Nofollow', true);
+        $config = (new HtmlSanitizerConfig())
+            // Text + inline formatting.
+            ->allowElement('p')
+            ->allowElement('br')
+            ->allowElement('strong')
+            ->allowElement('em')
+            ->allowElement('b')
+            ->allowElement('i')
+            ->allowElement('u')
+            // Headings.
+            ->allowElement('h1')
+            ->allowElement('h2')
+            ->allowElement('h3')
+            ->allowElement('h4')
+            ->allowElement('h5')
+            ->allowElement('h6')
+            // Lists.
+            ->allowElement('ul')
+            ->allowElement('ol')
+            ->allowElement('li')
+            // Quotes / code.
+            ->allowElement('blockquote')
+            ->allowElement('code')
+            ->allowElement('pre')
+            // Tables.
+            ->allowElement('table')
+            ->allowElement('thead')
+            ->allowElement('tbody')
+            ->allowElement('tr')
+            ->allowElement('td')
+            ->allowElement('th')
+            // Links + images, with their explicit attribute allowlists.
+            ->allowElement('a', ['href', 'title', 'target'])
+            ->allowElement('img', ['src', 'alt', 'title', 'width', 'height'])
+            // Force target=_blank + rel=noopener/nofollow on every anchor so a
+            // hijacked link in a template body cannot navigate the host frame
+            // or leak referrer-credentials to attacker-controlled pages.
+            ->forceAttribute('a', 'target', '_blank')
+            ->forceAttribute('a', 'rel', 'noopener nofollow')
+            // Restrict schemes so javascript:/vbscript:/data: URLs are dropped.
+            // (Media defaults to allowing data:, which we explicitly remove.)
+            ->allowLinkSchemes(['http', 'https', 'mailto', 'tel'])
+            ->allowMediaSchemes(['http', 'https'])
+            // The default 20k cap would silently truncate long email bodies,
+            // which HTMLPurifier never did; raise it to avoid that regression.
+            ->withMaxInputLength(2_000_000);
 
-        return $config;
+        return new HtmlSanitizer($config);
     }
 }
