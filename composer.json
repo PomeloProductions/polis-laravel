@@ -59,7 +59,7 @@
         "php-open-source-saver/jwt-auth": "^2.0",
         "pragmarx/google2fa": "^8.0 || ^9.0",
         "sebastian/diff": "^5.0 || ^6.0 || ^7.0 || ^9.0",
-        "symfony/html-sanitizer": "^8.0",
+        "symfony/html-sanitizer": "^7.0|^8.0",
         "xantios/mimey": "^2.0"
     },
     "require-dev": {
