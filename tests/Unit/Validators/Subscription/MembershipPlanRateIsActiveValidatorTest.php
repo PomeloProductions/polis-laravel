@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Polis\Tests\Unit\Validators\Subscription;
 
 use App\Models\Subscription\MembershipPlanRate;
-use Cartalyst\Stripe\Exception\NotFoundException;
 use Polis\Contracts\Repositories\Subscription\MembershipPlanRateRepositoryContract;
 use Polis\Tests\TestCase;
 use Polis\Validators\Subscription\MembershipPlanRateIsActiveValidator;
+use Stripe\Exception\InvalidRequestException;
 
 /**
  * Class MembershipPlanRateIsActiveValidatorTest
@@ -20,7 +20,7 @@ final class MembershipPlanRateIsActiveValidatorTest extends TestCase
         $repository = mock(MembershipPlanRateRepositoryContract::class);
         $validator = new MembershipPlanRateIsActiveValidator($repository);
 
-        $repository->shouldReceive('findOrFail')->andThrow(new NotFoundException);
+        $repository->shouldReceive('findOrFail')->andThrow(new InvalidRequestException('not found'));
 
         $this->assertFalse($validator->validate('membership_plan_rate_id', 214));
     }

@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace Polis\Console\Commands;
 
 use Carbon\Carbon;
-use Cartalyst\Stripe\Exception\ApiLimitExceededException;
-use Cartalyst\Stripe\Exception\CardErrorException;
-use Cartalyst\Stripe\Exception\NotFoundException;
 use Exception;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
@@ -20,6 +17,9 @@ use Polis\Events\Subscription\SubscriptionRenewalFailedEvent;
 use Polis\Events\Subscription\SubscriptionRenewedEvent;
 use Polis\Mail\TemplatedMailable;
 use Polis\Models\Subscription\Subscription;
+use Stripe\Exception\CardException;
+use Stripe\Exception\InvalidRequestException;
+use Stripe\Exception\RateLimitException;
 
 /**
  * Class ChargeRenewal
@@ -116,13 +116,19 @@ class ChargeRenewal extends Command
                 ]],
             );
             $this->handleSuccess($subscription);
-        } catch (NotFoundException $e) {
-            $this->sendFailureEmail($subscription, 'Renewal card no longer on file.');
-        } catch (CardErrorException $e) {
+        } catch (CardException $e) {
             $this->sendFailureEmail($subscription, $e->getMessage());
-        } catch (ApiLimitExceededException $e) {
+        } catch (RateLimitException $e) {
+            // RateLimitException MUST be caught before InvalidRequestException:
+            // in stripe-php RateLimitException extends InvalidRequestException,
+            // so the broader catch below would otherwise swallow rate limits.
             $sleepTime = $this->getLaravel()->environment() === 'production' ? 60 : 0;
             $this->reattemptCharge($subscription, $sleepTime);
+        } catch (InvalidRequestException $e) {
+            // stripe-php surfaces a missing customer/card/charge as a 404
+            // InvalidRequestException (the equivalent of cartalyst's
+            // NotFoundException).
+            $this->sendFailureEmail($subscription, 'Renewal card no longer on file.');
         } catch (Exception $e) {
             $this->sendFailureEmail($subscription, 'Unknown Error');
         }

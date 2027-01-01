@@ -56,10 +56,9 @@ abstract class ApplicationTestCase extends OrchestraTestCase
     {
         return [
             LaravelServiceProvider::class,
-            // The cartalyst/stripe-laravel wrapper was dropped for Laravel 13
-            // (it has no L13-compatible release). Polis\BaseServiceProvider now
-            // binds the 'stripe' container alias itself from the base
-            // cartalyst/stripe SDK, so no separate Stripe provider is needed.
+            // Polis\BaseServiceProvider binds the 'stripe' container alias
+            // itself (a \Stripe\StripeClient from the official stripe/stripe-php
+            // SDK), so no separate Stripe provider is needed.
             AppServiceProvider::class,
             AppRepositoryProvider::class,
             AppValidatorProvider::class,

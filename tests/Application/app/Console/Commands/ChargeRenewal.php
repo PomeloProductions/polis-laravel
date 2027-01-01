@@ -1,24 +1,24 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use Polis\Contracts\Repositories\Messaging\MessageRepositoryContract;
-use Polis\Contracts\Repositories\Subscription\SubscriptionRepositoryContract;
-use Polis\Contracts\Services\StripePaymentServiceContract;
 use App\Models\Subscription\Subscription;
 use Carbon\Carbon;
-use Cartalyst\Stripe\Exception\ApiLimitExceededException;
-use Cartalyst\Stripe\Exception\CardErrorException;
-use Cartalyst\Stripe\Exception\NotFoundException;
 use Exception;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Support\Str;
+use Polis\Contracts\Repositories\Messaging\MessageRepositoryContract;
+use Polis\Contracts\Repositories\Subscription\SubscriptionRepositoryContract;
+use Polis\Contracts\Services\StripePaymentServiceContract;
+use Stripe\Exception\CardException;
+use Stripe\Exception\InvalidRequestException;
+use Stripe\Exception\RateLimitException;
 
 /**
  * Class ChargeRenewal
- * @package App\Console\Commands
  */
 class ChargeRenewal extends Command
 {
@@ -65,15 +65,11 @@ class ChargeRenewal extends Command
 
     /**
      * ChargeRenewal constructor.
-     * @param StripePaymentServiceContract $paymentService
-     * @param SubscriptionRepositoryContract $subscriptionRepository
-     * @param MessageRepositoryContract $messageRepository
-     * @param Repository $config
      */
     public function __construct(StripePaymentServiceContract $paymentService,
-                                SubscriptionRepositoryContract $subscriptionRepository,
-                                MessageRepositoryContract $messageRepository,
-                                Repository $config)
+        SubscriptionRepositoryContract $subscriptionRepository,
+        MessageRepositoryContract $messageRepository,
+        Repository $config)
     {
         parent::__construct();
         $this->paymentService = $paymentService;
@@ -84,8 +80,6 @@ class ChargeRenewal extends Command
 
     /**
      * Charges a recurring subscription
-     *
-     * @param Subscription $subscription
      */
     public function chargeRecurring(Subscription $subscription)
     {
@@ -98,29 +92,29 @@ class ChargeRenewal extends Command
 
     /**
      * Charges a payment to stripe, and handles the result
-     *
-     * @param Subscription $subscription
      */
     public function chargeStripe(Subscription $subscription)
     {
         try {
             $this->paymentService->createPayment($subscription->subscriber, $subscription->paymentMethod,
-                'Subscription renewal for ' . $subscription->membershipPlanRate->membershipPlan->name, [
-                [
-                    'item_id' => $subscription->id,
-                    'item_type' => 'subscription',
-                    'amount' => (float)$subscription->membershipPlanRate->cost,
-                ]
-            ]);
+                'Subscription renewal for '.$subscription->membershipPlanRate->membershipPlan->name, [
+                    [
+                        'item_id' => $subscription->id,
+                        'item_type' => 'subscription',
+                        'amount' => (float) $subscription->membershipPlanRate->cost,
+                    ],
+                ]);
             $this->handleSuccess($subscription);
 
-        } catch (NotFoundException $e) {
-            $this->sendFailureEmail($subscription, 'Renewal card no longer on file.');
-        } catch (CardErrorException $e) {
+        } catch (CardException $e) {
             $this->sendFailureEmail($subscription, $e->getMessage());
-        } catch (ApiLimitExceededException $e) {
+        } catch (RateLimitException $e) {
+            // RateLimitException extends InvalidRequestException in stripe-php,
+            // so it must be caught first.
             $sleepTime = $this->getLaravel()->environment() == 'production' ? 60 : 0;
             $this->reattemptCharge($subscription, $sleepTime);
+        } catch (InvalidRequestException $e) {
+            $this->sendFailureEmail($subscription, 'Renewal card no longer on file.');
         } catch (Exception $e) {
             $this->sendFailureEmail($subscription, 'Unknown Error');
         }
@@ -128,8 +122,6 @@ class ChargeRenewal extends Command
 
     /**
      * Checks in with PayPal in order to see if a payment was renewed, and then sends an appropriate response to the user
-     *
-     * @param Subscription $subscription
      */
     public function checkPayPal(Subscription $subscription)
     {
@@ -145,7 +137,7 @@ class ChargeRenewal extends Command
         $tomorrow = Carbon::now()->addDay();
         /** @var Subscription $subscription */
         foreach ($this->subscriptionRepository->findExpiring(Carbon::now()) as $subscription) {
-            if (!$subscription->subscriber->currentSubscription($tomorrow)) {
+            if (! $subscription->subscriber->currentSubscription($tomorrow)) {
                 if ($subscription->recurring) {
                     $this->chargeRecurring($subscription);
                 } else {
@@ -157,8 +149,6 @@ class ChargeRenewal extends Command
 
     /**
      * Updates the subscription and sends the result to the user
-     *
-     * @param Subscription $subscription
      */
     public function handleSuccess(Subscription $subscription)
     {
@@ -168,7 +158,7 @@ class ChargeRenewal extends Command
             'expires_at' => Carbon::now()->addYear(),
             'is_trial' => false,
         ]);
-        $this->sendSubscriberEmail($subscription, $this->appName . ' Membership Successfully Renewed', 'membership-renewed', [
+        $this->sendSubscriberEmail($subscription, $this->appName.' Membership Successfully Renewed', 'membership-renewed', [
             'membership_name' => $updatedSubscription->membershipPlanRate->membershipPlan->name,
             'membership_cost' => $updatedSubscription->formatted_cost,
             'expiration_date' => $updatedSubscription->formatted_expires_at,
@@ -177,9 +167,6 @@ class ChargeRenewal extends Command
 
     /**
      * Sleeps a little bit, and then attempts to make the charge one more time
-     *
-     * @param Subscription $subscription
-     * @param int $seconds
      */
     public function reattemptCharge(Subscription $subscription, int $seconds = 0)
     {
@@ -189,28 +176,23 @@ class ChargeRenewal extends Command
 
     /**
      * Sends the expiration email to the user when the user chose to not have their membership auto renew
-     *
-     * @param Subscription $subscription
      */
     public function sendExpirationEmail(Subscription $subscription)
     {
-        $this->sendSubscriberEmail($subscription, $this->appName . ' Membership Expired', 'membership-expired', [
+        $this->sendSubscriberEmail($subscription, $this->appName.' Membership Expired', 'membership-expired', [
             'membership_name' => $subscription->membershipPlanRate->membershipPlan->name,
         ]);
     }
 
     /**
      * Sends an email to the user when a renewal has failed
-     *
-     * @param Subscription $subscription
-     * @param string $reason
      */
     public function sendFailureEmail(Subscription $subscription, string $reason)
     {
-        if (!Str::endsWith($reason, '.')) {
-            $reason.= '.';
+        if (! Str::endsWith($reason, '.')) {
+            $reason .= '.';
         }
-        $this->sendSubscriberEmail($subscription, $this->appName . ' Membership Renewal Failed', 'membership-renewal-failure', [
+        $this->sendSubscriberEmail($subscription, $this->appName.' Membership Renewal Failed', 'membership-renewal-failure', [
             'membership_name' => $subscription->membershipPlanRate->membershipPlan->name,
             'reason' => $reason,
         ]);
@@ -218,11 +200,6 @@ class ChargeRenewal extends Command
 
     /**
      * Sends an email to a subscriber properly
-     *
-     * @param Subscription $subscription
-     * @param string $subject
-     * @param string $template
-     * @param array $baseData
      */
     private function sendSubscriberEmail(Subscription $subscription, string $subject, string $template, array $baseData)
     {

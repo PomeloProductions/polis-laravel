@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Polis\Exceptions;
 
-use Cartalyst\Stripe\Exception\CardErrorException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -19,6 +18,7 @@ use PHPOpenSourceSaver\JWTAuth\Exceptions\TokenExpiredException;
 use PHPOpenSourceSaver\JWTAuth\Exceptions\TokenInvalidException;
 use Polis\Exceptions\JWT\TokenMissingException;
 use Polis\Exceptions\JWT\TokenUserNotFoundException;
+use Stripe\Exception\CardException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
@@ -40,7 +40,7 @@ class Handler extends ExceptionHandler
         ModelNotFoundException::class,
         TokenMismatchException::class,
         ValidationException::class,
-        CardErrorException::class,
+        CardException::class,
     ];
 
     /**
