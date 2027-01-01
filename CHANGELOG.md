@@ -7,6 +7,19 @@
 * **dashboard:** map expired/invalid JWTs to an explicit 401 in the exception handler, placed before the generic JWTException case so the 401 contract is regression-proof against future reordering of the switch
 * **dashboard:** allow `expand[user]` on the organization-managers index request so the dashboard can list managers alongside their user in a single call (previously any expand threw an AuthorizationException / 403)
 
+## [0.17.0](https://github.com/PomeloProductions/polis-laravel/compare/v0.16.3...v0.17.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* the Stripe exception types thrown by this library changed. Consumers catching Cartalyst\Stripe\Exception\{CardErrorException, ApiLimitExceededException, NotFoundException} must switch to Stripe\Exception\{CardException, RateLimitException, InvalidRequestException}. The 'stripe' container binding now resolves to \Stripe\StripeClient instead of Cartalyst\Stripe\Stripe, and StripeCustomerService's constructor takes a single \Stripe\Service\CustomerService instead of separate Customers + Cards helpers.
+
+### Features
+
+* replace cartalyst/stripe with official stripe/stripe-php ([64cd6f2](https://github.com/PomeloProductions/polis-laravel/commit/64cd6f2edc2d6fd25458f305a8044774ad1376ac))
+* **subscription:** add renewal lifecycle events for child-app hooks ([2bdc1f1](https://github.com/PomeloProductions/polis-laravel/commit/2bdc1f169666a3281417bb1a7b87ea31cb23edf4))
+* **subscription:** add renewal lifecycle events for child-app hooks ([10bd246](https://github.com/PomeloProductions/polis-laravel/commit/10bd246f3b12f9f7c58cd1ccf7f7978b0c5e1f17))
+
 ## [0.16.3](https://github.com/PomeloProductions/polis-laravel/compare/v0.16.2...v0.16.3) (2027-01-01)
 
 
