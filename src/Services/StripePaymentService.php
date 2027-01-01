@@ -7,8 +7,6 @@ namespace Polis\Services;
 use App\Models\Payment\Payment;
 use App\Models\Payment\PaymentMethod;
 use Carbon\Carbon;
-use Cartalyst\Stripe\Api\Charges;
-use Cartalyst\Stripe\Api\Refunds;
 use Illuminate\Contracts\Events\Dispatcher;
 use Polis\Contracts\Models\IsAnEntityContract;
 use Polis\Contracts\Repositories\Payment\LineItemRepositoryContract;
@@ -17,6 +15,8 @@ use Polis\Contracts\Services\StripePaymentServiceContract;
 use Polis\Events\Payment\PaymentReversedEvent;
 use Polis\Exceptions\NotImplementedException;
 use Polis\Models\BaseModelAbstract;
+use Stripe\Service\ChargeService;
+use Stripe\Service\RefundService;
 
 /**
  * Class StripePaymentService
@@ -39,12 +39,12 @@ class StripePaymentService implements StripePaymentServiceContract
     private $dispatcher;
 
     /**
-     * @var Charges
+     * @var ChargeService
      */
     private $chargeHandler;
 
     /**
-     * @var Refunds
+     * @var RefundService
      */
     private $refundHandler;
 
@@ -53,8 +53,8 @@ class StripePaymentService implements StripePaymentServiceContract
      */
     public function __construct(PaymentRepositoryContract $paymentRepository,
         LineItemRepositoryContract $lineItemRepository,
-        Dispatcher $dispatcher, Charges $chargeHandler,
-        Refunds $refundHandler)
+        Dispatcher $dispatcher, ChargeService $chargeHandler,
+        RefundService $refundHandler)
     {
         $this->paymentRepository = $paymentRepository;
         $this->lineItemRepository = $lineItemRepository;
@@ -116,7 +116,7 @@ class StripePaymentService implements StripePaymentServiceContract
     {
         if ($payment->paymentMethod->payment_method_type == 'stripe') {
 
-            $this->refundHandler->create($payment->transaction_key);
+            $this->refundHandler->create(['charge' => $payment->transaction_key]);
         } else {
             throw new NotImplementedException('Only stripe transactions can be refunded right now');
         }
@@ -142,7 +142,10 @@ class StripePaymentService implements StripePaymentServiceContract
     {
         if ($payment->paymentMethod->payment_method_type == 'stripe') {
 
-            $this->refundHandler->create($payment->transaction_key, $amount);
+            $this->refundHandler->create([
+                'charge' => $payment->transaction_key,
+                'amount' => $amount,
+            ]);
 
             $this->lineItemRepository->create([
                 'amount' => -$amount,

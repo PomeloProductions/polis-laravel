@@ -13,8 +13,4 @@ parameters:
         - identifier: attribute.notFound
         # Eloquent magic static methods (where, etc.)
         - identifier: staticMethod.notFound
-        # StripePaymentService constructor mismatch (app-level override expected)
-        -
-            message: '#constructor invoked with 6 parameters#'
-            path: src/Providers/BaseServiceProvider.php
     reportUnmatchedIgnoredErrors: false

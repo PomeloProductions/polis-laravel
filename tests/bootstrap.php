@@ -52,10 +52,11 @@ if (! function_exists('getProperty')) {
  * Load fixture stubs.
  *
  * Polis contracts type-hint App\Models\* concrete classes (User, Subscription,
- * PaymentMethod, etc.) in their method signatures, and Polis source catches
- * Cartalyst\Stripe\Exception\* exceptions and uses an AdminUI EloquentJoin
- * trait on its base model. None of these namespaces are provided by this
- * package's composer.json — they live in the consumer application. To
+ * PaymentMethod, etc.) in their method signatures, and the base model uses an
+ * AdminUI EloquentJoin trait. None of these namespaces are provided by this
+ * package's composer.json — they live in the consumer application. (Stripe
+ * exceptions no longer need a stub: stripe/stripe-php is now a real dependency,
+ * so Stripe\Exception\* classes are autoloadable.) To
  * unblock Mockery proxying of those contracts and to exercise the relevant
  * branches inside the package's own test suite, each fixture defines a
  * minimal stub and registers a class_alias under the expected FQCN. See
@@ -66,9 +67,6 @@ if (! function_exists('getProperty')) {
  * Polis\Models\BaseModelAbstract.
  */
 foreach (glob(__DIR__.'/Fixtures/Vendor/*.php') as $fixture) {
-    require_once $fixture;
-}
-foreach (glob(__DIR__.'/Fixtures/Stripe/*.php') as $fixture) {
     require_once $fixture;
 }
 foreach (glob(__DIR__.'/Fixtures/JWT/*.php') as $fixture) {

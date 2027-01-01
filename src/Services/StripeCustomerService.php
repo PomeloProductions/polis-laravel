@@ -9,8 +9,6 @@ use App\Models\Organization\OrganizationManager;
 use App\Models\Payment\PaymentMethod;
 use App\Models\Role;
 use App\Models\User\User;
-use Cartalyst\Stripe\Api\Cards;
-use Cartalyst\Stripe\Api\Customers;
 use InvalidArgumentException;
 use Polis\Contracts\Models\IsAnEntityContract;
 use Polis\Contracts\Repositories\Organization\OrganizationRepositoryContract;
@@ -19,6 +17,7 @@ use Polis\Contracts\Repositories\User\UserRepositoryContract;
 use Polis\Contracts\Services\StripeCustomerServiceContract;
 use Polis\Exceptions\NotImplementedException;
 use Polis\Models\BaseModelAbstract;
+use Stripe\Service\CustomerService;
 
 /**
  * Class StripeCustomerService
@@ -31,23 +30,24 @@ class StripeCustomerService implements StripeCustomerServiceContract
 
     private PaymentMethodRepositoryContract $paymentMethodRepository;
 
-    private Customers $customerHelper;
-
-    private Cards $cardHelper;
+    private CustomerService $customerHelper;
 
     /**
      * StripeCustomerService constructor.
+     *
+     * Card/source operations are performed through the same
+     * {@see CustomerService} (createSource/retrieveSource/deleteSource),
+     * which replaces cartalyst's separate Cards helper.
      */
     public function __construct(UserRepositoryContract $userRepository,
         OrganizationRepositoryContract $organizationRepository,
         PaymentMethodRepositoryContract $paymentMethodRepository,
-        Customers $customerHelper, Cards $cardHelper)
+        CustomerService $customerHelper)
     {
         $this->userRepository = $userRepository;
         $this->organizationRepository = $organizationRepository;
         $this->paymentMethodRepository = $paymentMethodRepository;
         $this->customerHelper = $customerHelper;
-        $this->cardHelper = $cardHelper;
     }
 
     /**
@@ -105,7 +105,7 @@ class StripeCustomerService implements StripeCustomerServiceContract
             throw new InvalidArgumentException('The passed in user does not have a stripe customer key associated with their account.');
         }
 
-        return $this->customerHelper->find($entity->stripe_customer_key);
+        return $this->customerHelper->retrieve($entity->stripe_customer_key);
     }
 
     /**
@@ -121,7 +121,7 @@ class StripeCustomerService implements StripeCustomerServiceContract
             $this->createCustomer($entity);
         }
 
-        $data = $this->cardHelper->create($entity->stripe_customer_key, $paymentData);
+        $data = $this->customerHelper->createSource($entity->stripe_customer_key, $paymentData);
 
         return $this->paymentMethodRepository->create([
             'payment_method_key' => $data['id'],
@@ -148,7 +148,7 @@ class StripeCustomerService implements StripeCustomerServiceContract
 
         $this->paymentMethodRepository->delete($paymentMethod);
 
-        return $this->cardHelper->delete($paymentMethod->owner->stripe_customer_key, $paymentMethod->payment_method_key);
+        return $this->customerHelper->deleteSource($paymentMethod->owner->stripe_customer_key, $paymentMethod->payment_method_key);
     }
 
     /**
@@ -159,7 +159,7 @@ class StripeCustomerService implements StripeCustomerServiceContract
     public function retrievePaymentMethod(PaymentMethod $paymentMethod)
     {
         if ($paymentMethod->owner->stripe_customer_key) {
-            return $this->cardHelper->find($paymentMethod->owner->stripe_customer_key, $paymentMethod->payment_method_key);
+            return $this->customerHelper->retrieveSource($paymentMethod->owner->stripe_customer_key, $paymentMethod->payment_method_key);
         }
 
         return null;

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Polis\Tests\Unit\Console\Commands;
 
 use Carbon\Carbon;
-use Cartalyst\Stripe\Exception\CardErrorException;
-use Cartalyst\Stripe\Exception\NotFoundException;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Mail\Mailer;
@@ -30,6 +28,8 @@ use Polis\Tests\TestCase;
 use ReflectionClass;
 use ReflectionNamedType;
 use stdClass;
+use Stripe\Exception\CardException;
+use Stripe\Exception\InvalidRequestException;
 
 /**
  * Class ChargeRenewalTest
@@ -193,7 +193,7 @@ final class ChargeRenewalTest extends TestCase
         $paymentService = Mockery::mock(StripePaymentServiceContract::class);
         $paymentService->shouldReceive('createPayment')
             ->once()
-            ->andThrow(new CardErrorException('Your card was declined'));
+            ->andThrow(new CardException('Your card was declined'));
 
         $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
         $subscriptionRepo->shouldReceive('findExpiring')
@@ -226,7 +226,7 @@ final class ChargeRenewalTest extends TestCase
         $paymentService = Mockery::mock(StripePaymentServiceContract::class);
         $paymentService->shouldReceive('createPayment')
             ->once()
-            ->andThrow(new NotFoundException('Stripe customer missing'));
+            ->andThrow(new InvalidRequestException('Stripe customer missing'));
 
         $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
         $subscriptionRepo->shouldReceive('findExpiring')
@@ -426,7 +426,7 @@ final class ChargeRenewalTest extends TestCase
         $paymentService = Mockery::mock(StripePaymentServiceContract::class);
         $paymentService->shouldReceive('createPayment')
             ->once()
-            ->andThrow(new CardErrorException('Your card was declined'));
+            ->andThrow(new CardException('Your card was declined'));
 
         $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
         $subscriptionRepo->shouldReceive('findExpiring')

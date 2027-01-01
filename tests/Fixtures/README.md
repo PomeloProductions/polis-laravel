@@ -45,9 +45,6 @@ bucket.
   database. See `Repository/RepositoryTestCase.php`.
 - `database/migrations/` — sqlite migrations creating the tables backing
   the `Repository/` fixtures (and `articles` for template tests).
-- `Stripe/` — stubs aliased to `Cartalyst\Stripe\Exception\*`
-  (`CardErrorException`, `NotFoundException`, `ApiLimitExceededException`).
-  The Cartalyst Stripe package is a consumer-side dependency.
 - `Vendor/` — stubs for other consumer-side dependencies that the Polis
   source touches at class-definition time (e.g. the
   `AdminUI\Laravel\EloquentJoin\Traits\EloquentJoin` trait used inside

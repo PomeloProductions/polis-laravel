@@ -8,8 +8,6 @@ use App\Models\Payment\Payment;
 use App\Models\Payment\PaymentMethod;
 use App\Models\User\User;
 use Carbon\Carbon;
-use Cartalyst\Stripe\Api\Charges;
-use Cartalyst\Stripe\Api\Refunds;
 use Illuminate\Contracts\Events\Dispatcher;
 use Polis\Contracts\Repositories\Payment\LineItemRepositoryContract;
 use Polis\Contracts\Repositories\Payment\PaymentRepositoryContract;
@@ -18,6 +16,8 @@ use Polis\Exceptions\NotImplementedException;
 use Polis\Services\StripePaymentService;
 use Polis\Tests\CustomMockInterface;
 use Polis\Tests\TestCase;
+use Stripe\Service\ChargeService;
+use Stripe\Service\RefundService;
 
 /**
  * Class StripePaymentServiceTest
@@ -40,12 +40,12 @@ final class StripePaymentServiceTest extends TestCase
     private $dispatcher;
 
     /**
-     * @var Charges|CustomMockInterface
+     * @var ChargeService|CustomMockInterface
      */
     private $chargeHandler;
 
     /**
-     * @var Refunds|CustomMockInterface
+     * @var RefundService|CustomMockInterface
      */
     private $refundHandler;
 
@@ -61,8 +61,8 @@ final class StripePaymentServiceTest extends TestCase
         $this->paymentRepository = mock(PaymentRepositoryContract::class);
         $this->lineItemRepository = mock(LineItemRepositoryContract::class);
         $this->dispatcher = mock(Dispatcher::class);
-        $this->chargeHandler = mock(Charges::class);
-        $this->refundHandler = mock(Refunds::class);
+        $this->chargeHandler = mock(ChargeService::class);
+        $this->refundHandler = mock(RefundService::class);
 
         $this->service = new StripePaymentService(
             $this->paymentRepository,
@@ -189,7 +189,7 @@ final class StripePaymentServiceTest extends TestCase
             })
             );
         $this->lineItemRepository->shouldReceive('create')->once();
-        $this->refundHandler->shouldReceive('create')->once()->with('test_key');
+        $this->refundHandler->shouldReceive('create')->once()->with(['charge' => 'test_key']);
         $this->dispatcher->shouldReceive('dispatch')->once()
             ->with(\Mockery::on(function (PaymentReversedEvent $event) use ($payment) {
                 $this->assertEquals($event->getPayment(), $payment);
@@ -221,7 +221,7 @@ final class StripePaymentServiceTest extends TestCase
             'transaction_key' => 'test_key',
         ]);
 
-        $this->refundHandler->shouldReceive('create')->once()->with('test_key', 5);
+        $this->refundHandler->shouldReceive('create')->once()->with(['charge' => 'test_key', 'amount' => 5]);
 
         $this->paymentRepository->shouldReceive('update')->once();
         $this->lineItemRepository->shouldReceive('create')->once();

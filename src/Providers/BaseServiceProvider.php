@@ -7,7 +7,6 @@ namespace Polis\Providers;
 use App\Models\Messaging\Message;
 use App\Services\Indexing\ResourceRepositoryService;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
-use Cartalyst\Stripe\Stripe;
 use GuzzleHttp\Client;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Cache\Repository;
@@ -89,6 +88,7 @@ use Polis\Services\TokenGenerationService;
 use Polis\Services\TwoFactorAuthenticationService;
 use Polis\Services\Wiki\ArticleVersionCalculationService;
 use PragmaRX\Google2FA\Google2FA;
+use Stripe\StripeClient;
 
 /**
  * Base service provider for polis-laravel.
@@ -452,28 +452,33 @@ abstract class BaseServiceProvider extends ServiceProvider
         // (e.g. \Polis\Services\StripeCustomerService) BEFORE this provider runs,
         // or in a subclass's registerApp(); bindIf() leaves their binding intact.
         $this->app->bindIf(StripeCustomerServiceContract::class, fn () => new NoopStripeCustomerService);
-        // Bind the Cartalyst Stripe SDK ourselves instead of depending on the
-        // abandoned-for-Laravel-13 cartalyst/stripe-laravel wrapper. This
-        // replicates that package's StripeServiceProvider binding: it reads the
-        // same config('services.stripe.{secret,version}') keys and constructs
-        // the framework-agnostic Cartalyst\Stripe\Stripe SDK. Consumers that
-        // relied on the 'stripe' container alias keep working unchanged.
+        // Bind the official stripe/stripe-php SDK ourselves. This replaces the
+        // abandoned cartalyst/stripe package (which pinned guzzle to <8 for the
+        // whole platform); stripe-php has no guzzle dependency. We read the same
+        // config('services.stripe.{secret,version}') keys and expose the client
+        // under the 'stripe' container alias, so consumers that resolve 'stripe'
+        // keep working (now as a \Stripe\StripeClient).
         $this->app->singleton('stripe', function ($app) {
             $config = $app['config']->get('services.stripe');
 
-            return new Stripe($config['secret'] ?? null, $config['version'] ?? null);
+            $clientConfig = ['api_key' => $config['secret'] ?? null];
+            if (! empty($config['version'])) {
+                $clientConfig['stripe_version'] = $config['version'];
+            }
+
+            return new StripeClient($clientConfig);
         });
-        $this->app->alias('stripe', Stripe::class);
+        $this->app->alias('stripe', StripeClient::class);
         $this->app->bind(StripePaymentServiceContract::class, function () {
+            /** @var StripeClient $stripe */
             $stripe = $this->app->make('stripe');
 
             return new StripePaymentService(
                 $this->app->make(PaymentRepositoryContract::class),
                 $this->app->make(LineItemRepositoryContract::class),
                 $this->app->make(Dispatcher::class),
-                $stripe->charges(),
-                $stripe->refunds(),
-                $this->app->make('log')
+                $stripe->charges,
+                $stripe->refunds,
             );
         });
         $this->app->bind(RelationTraversalServiceContract::class, fn () => new RelationTraversalService

@@ -7,12 +7,12 @@ namespace Polis\Tests\Unit\Validators\Subscription;
 use App\Models\Organization\Organization;
 use App\Models\Payment\PaymentMethod;
 use App\Models\User\User;
-use Cartalyst\Stripe\Exception\NotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Polis\Contracts\Repositories\Payment\PaymentMethodRepositoryContract;
 use Polis\Tests\TestCase;
 use Polis\Validators\Subscription\PaymentMethodIsOwnedByEntityValidator;
+use Stripe\Exception\InvalidRequestException;
 
 /**
  * Class PaymentMethodIsOwnedByEntityValidatorTest
@@ -25,7 +25,7 @@ final class PaymentMethodIsOwnedByEntityValidatorTest extends TestCase
         $request = mock(Request::class);
         $validator = new PaymentMethodIsOwnedByEntityValidator($repository, $request);
 
-        $repository->shouldReceive('findOrFail')->andThrow(new NotFoundException);
+        $repository->shouldReceive('findOrFail')->andThrow(new InvalidRequestException('not found'));
 
         $this->assertFalse($validator->validate('payment_method_id', 214));
     }

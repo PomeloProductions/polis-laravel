@@ -9,14 +9,13 @@ use App\Models\Organization\OrganizationManager;
 use App\Models\Payment\PaymentMethod;
 use App\Models\Role;
 use App\Models\User\User;
-use Cartalyst\Stripe\Api\Cards;
-use Cartalyst\Stripe\Api\Customers;
 use Polis\Contracts\Repositories\Organization\OrganizationRepositoryContract;
 use Polis\Contracts\Repositories\Payment\PaymentMethodRepositoryContract;
 use Polis\Contracts\Repositories\User\UserRepositoryContract;
 use Polis\Services\StripeCustomerService;
 use Polis\Tests\CustomMockInterface;
 use Polis\Tests\TestCase;
+use Stripe\Service\CustomerService;
 
 /**
  * Class StripeCustomerServiceTest
@@ -39,14 +38,9 @@ final class StripeCustomerServiceTest extends TestCase
     private $paymentMethodRepository;
 
     /**
-     * @var Customers|CustomMockInterface
+     * @var CustomerService|CustomMockInterface
      */
     private $customerHelper;
-
-    /**
-     * @var Cards|CustomMockInterface
-     */
-    private $cardHelper;
 
     /**
      * @var StripeCustomerService
@@ -59,14 +53,12 @@ final class StripeCustomerServiceTest extends TestCase
         $this->userRepository = mock(UserRepositoryContract::class);
         $this->organizationRepository = mock(OrganizationRepositoryContract::class);
         $this->paymentMethodRepository = mock(PaymentMethodRepositoryContract::class);
-        $this->customerHelper = mock(Customers::class);
-        $this->cardHelper = mock(Cards::class);
+        $this->customerHelper = mock(CustomerService::class);
         $this->service = new StripeCustomerService(
             $this->userRepository,
             $this->organizationRepository,
             $this->paymentMethodRepository,
-            $this->customerHelper,
-            $this->cardHelper
+            $this->customerHelper
         );
     }
 
@@ -185,7 +177,7 @@ final class StripeCustomerServiceTest extends TestCase
             'stripe_customer_key' => 'cus_test',
         ]);
 
-        $this->customerHelper->shouldReceive('find')->once()->andReturn([
+        $this->customerHelper->shouldReceive('retrieve')->once()->andReturn([
             'id' => 'cus_test',
             'sources' => [],
         ]);
@@ -218,7 +210,7 @@ final class StripeCustomerServiceTest extends TestCase
 
         $this->userRepository->shouldReceive('update')->once()->with($user, ['stripe_customer_key' => 'cus_test']);
 
-        $this->cardHelper->shouldReceive('create')->once()->with('cus_test', [
+        $this->customerHelper->shouldReceive('createSource')->once()->with('cus_test', [
             'card_number',
         ])->andReturn([
             'id' => 'card_id',
@@ -252,7 +244,7 @@ final class StripeCustomerServiceTest extends TestCase
         ]);
         $user->id = 324;
 
-        $this->cardHelper->shouldReceive('create')->once()->with('cus_test', [
+        $this->customerHelper->shouldReceive('createSource')->once()->with('cus_test', [
             'card_number',
         ])->andReturn([
             'id' => 'card_id',
@@ -299,7 +291,7 @@ final class StripeCustomerServiceTest extends TestCase
         ]);
 
         $this->paymentMethodRepository->shouldReceive('delete')->once()->with($paymentMethod);
-        $this->cardHelper->shouldReceive('delete')->once()->with('cus_test', 'card_test')->andReturn([
+        $this->customerHelper->shouldReceive('deleteSource')->once()->with('cus_test', 'card_test')->andReturn([
             'id' => 'card',
         ]);
 
@@ -331,7 +323,7 @@ final class StripeCustomerServiceTest extends TestCase
             ]),
         ]);
 
-        $this->cardHelper->shouldReceive('find')->once()->with('customer', 'card')->andReturn([
+        $this->customerHelper->shouldReceive('retrieveSource')->once()->with('customer', 'card')->andReturn([
             'last4' => '4242',
         ]);
 
