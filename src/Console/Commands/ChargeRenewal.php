@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Polis\Console\Commands;
 
-use App\Models\Subscription\Subscription;
 use Carbon\Carbon;
 use Cartalyst\Stripe\Exception\ApiLimitExceededException;
 use Cartalyst\Stripe\Exception\CardErrorException;
@@ -16,7 +15,11 @@ use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Support\Str;
 use Polis\Contracts\Repositories\Subscription\SubscriptionRepositoryContract;
 use Polis\Contracts\Services\StripePaymentServiceContract;
+use Polis\Events\Subscription\SubscriptionExpiredEvent;
+use Polis\Events\Subscription\SubscriptionRenewalFailedEvent;
+use Polis\Events\Subscription\SubscriptionRenewedEvent;
 use Polis\Mail\TemplatedMailable;
+use Polis\Models\Subscription\Subscription;
 
 /**
  * Class ChargeRenewal
@@ -168,6 +171,8 @@ class ChargeRenewal extends Command
             templateKey: 'renewal_receipt',
             variables: $variables,
         ));
+
+        event(new SubscriptionRenewedEvent($subscription, $updatedSubscription));
     }
 
     /**
@@ -196,6 +201,8 @@ class ChargeRenewal extends Command
             templateKey: 'membership_expired',
             variables: $this->buildSubscriberVariables($subscription),
         ));
+
+        event(new SubscriptionExpiredEvent($subscription));
     }
 
     /**
@@ -221,6 +228,8 @@ class ChargeRenewal extends Command
             templateKey: 'renewal_failure',
             variables: $variables,
         ));
+
+        event(new SubscriptionRenewalFailedEvent($subscription, $reason));
     }
 
     /**

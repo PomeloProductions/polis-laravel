@@ -12,11 +12,15 @@ use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Mail\PendingMail;
+use Illuminate\Support\Facades\Event;
 use Mockery;
 use Polis\Console\Commands\ChargeRenewal;
 use Polis\Contracts\Models\IsAnEntityContract;
 use Polis\Contracts\Repositories\Subscription\SubscriptionRepositoryContract;
 use Polis\Contracts\Services\StripePaymentServiceContract;
+use Polis\Events\Subscription\SubscriptionExpiredEvent;
+use Polis\Events\Subscription\SubscriptionRenewalFailedEvent;
+use Polis\Events\Subscription\SubscriptionRenewedEvent;
 use Polis\Mail\TemplatedMailable;
 use Polis\Tests\Fixtures\Models\Payment as PaymentFixture;
 use Polis\Tests\Fixtures\Models\PaymentMethod as PaymentMethodFixture;
@@ -364,6 +368,159 @@ final class ChargeRenewalTest extends TestCase
             $this->configMock('TestApp'),
         );
         $this->assertSame(Command::SUCCESS, $command->handle());
+    }
+
+    /* ----------------------------------------------------------------
+     * Child-app hook events. Each renewal outcome dispatches a plain
+     * Polis\Events\Subscription\* event (via the global event() helper)
+     * so consumer apps can opt in with their own listener instead of
+     * owning the ChargeRenewal command. Assertions use Event::fake().
+     * ---------------------------------------------------------------- */
+
+    public function test_handle_successful_charge_dispatches_subscription_renewed_event(): void
+    {
+        Event::fake();
+
+        $subscription = $this->buildRecurringStripeSubscription();
+
+        $paymentService = Mockery::mock(StripePaymentServiceContract::class);
+        $paymentService->shouldReceive('createPayment')->once()->andReturn(new PaymentFixture);
+
+        $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
+        $subscriptionRepo->shouldReceive('findExpiring')
+            ->once()
+            ->andReturn(new EloquentCollection([$subscription]));
+        $updatedSubscription = $this->buildUpdatedSubscription($subscription);
+        $subscriptionRepo->shouldReceive('update')->once()->andReturn($updatedSubscription);
+
+        $pending = Mockery::mock(PendingMail::class);
+        $pending->shouldReceive('send')->once();
+        $mailer = Mockery::mock(Mailer::class);
+        $mailer->shouldReceive('to')->once()->andReturn($pending);
+
+        $command = new ChargeRenewal(
+            $paymentService,
+            $subscriptionRepo,
+            $mailer,
+            $this->configMock('TestApp'),
+        );
+        $this->assertSame(Command::SUCCESS, $command->handle());
+
+        Event::assertDispatched(
+            SubscriptionRenewedEvent::class,
+            function (SubscriptionRenewedEvent $event) use ($subscription, $updatedSubscription): bool {
+                return $event->getSubscription() === $subscription
+                    && $event->getUpdatedSubscription() === $updatedSubscription;
+            },
+        );
+        Event::assertNotDispatched(SubscriptionRenewalFailedEvent::class);
+        Event::assertNotDispatched(SubscriptionExpiredEvent::class);
+    }
+
+    public function test_handle_stripe_failure_dispatches_subscription_renewal_failed_event(): void
+    {
+        Event::fake();
+
+        $subscription = $this->buildRecurringStripeSubscription();
+
+        $paymentService = Mockery::mock(StripePaymentServiceContract::class);
+        $paymentService->shouldReceive('createPayment')
+            ->once()
+            ->andThrow(new CardErrorException('Your card was declined'));
+
+        $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
+        $subscriptionRepo->shouldReceive('findExpiring')
+            ->once()
+            ->andReturn(new EloquentCollection([$subscription]));
+        $subscriptionRepo->shouldNotReceive('update');
+
+        $pending = Mockery::mock(PendingMail::class);
+        $pending->shouldReceive('send')->once();
+        $mailer = Mockery::mock(Mailer::class);
+        $mailer->shouldReceive('to')->once()->andReturn($pending);
+
+        $command = new ChargeRenewal(
+            $paymentService,
+            $subscriptionRepo,
+            $mailer,
+            $this->configMock('TestApp'),
+        );
+        $this->assertSame(Command::SUCCESS, $command->handle());
+
+        Event::assertDispatched(
+            SubscriptionRenewalFailedEvent::class,
+            function (SubscriptionRenewalFailedEvent $event) use ($subscription): bool {
+                return $event->getSubscription() === $subscription
+                    && $event->getReason() === 'Your card was declined.';
+            },
+        );
+        Event::assertNotDispatched(SubscriptionRenewedEvent::class);
+    }
+
+    public function test_handle_non_recurring_expiration_dispatches_subscription_expired_event(): void
+    {
+        Event::fake();
+
+        $subscription = $this->buildNonRecurringSubscription();
+
+        $paymentService = Mockery::mock(StripePaymentServiceContract::class);
+        $paymentService->shouldNotReceive('createPayment');
+
+        $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
+        $subscriptionRepo->shouldReceive('findExpiring')
+            ->once()
+            ->andReturn(new EloquentCollection([$subscription]));
+        $subscriptionRepo->shouldNotReceive('update');
+
+        $pending = Mockery::mock(PendingMail::class);
+        $pending->shouldReceive('send')->once();
+        $mailer = Mockery::mock(Mailer::class);
+        $mailer->shouldReceive('to')->once()->andReturn($pending);
+
+        $command = new ChargeRenewal(
+            $paymentService,
+            $subscriptionRepo,
+            $mailer,
+            $this->configMock('TestApp'),
+        );
+        $this->assertSame(Command::SUCCESS, $command->handle());
+
+        Event::assertDispatched(
+            SubscriptionExpiredEvent::class,
+            function (SubscriptionExpiredEvent $event) use ($subscription): bool {
+                return $event->getSubscription() === $subscription;
+            },
+        );
+        Event::assertNotDispatched(SubscriptionRenewedEvent::class);
+        Event::assertNotDispatched(SubscriptionRenewalFailedEvent::class);
+    }
+
+    public function test_handle_non_user_expiration_does_not_dispatch_subscription_expired_event(): void
+    {
+        Event::fake();
+
+        $subscription = $this->buildNonRecurringSubscription();
+        $subscription->subscriber_type = 'organization';
+
+        $paymentService = Mockery::mock(StripePaymentServiceContract::class);
+
+        $subscriptionRepo = Mockery::mock(SubscriptionRepositoryContract::class);
+        $subscriptionRepo->shouldReceive('findExpiring')
+            ->once()
+            ->andReturn(new EloquentCollection([$subscription]));
+
+        $mailer = Mockery::mock(Mailer::class);
+        $mailer->shouldNotReceive('to');
+
+        $command = new ChargeRenewal(
+            $paymentService,
+            $subscriptionRepo,
+            $mailer,
+            $this->configMock('TestApp'),
+        );
+        $this->assertSame(Command::SUCCESS, $command->handle());
+
+        Event::assertNotDispatched(SubscriptionExpiredEvent::class);
     }
 
     /* --------------------------- helpers ----------------------------- */
