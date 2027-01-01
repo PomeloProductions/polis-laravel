@@ -4,16 +4,18 @@ declare(strict_types=1);
 
 namespace Polis\Tests\Fixtures\Models;
 
-use Polis\Models\BaseModelAbstract;
+use Polis\Models\Subscription\Subscription as PolisSubscription;
 use Polis\Tests\Fixtures\Traits\MockeryFriendlyAttributesTrait;
 
 /**
  * Fixture stub for App\Models\Subscription\Subscription.
  *
- * Extends BaseModelAbstract because SubscriptionRepositoryContract::update()
- * requires its first argument to be a BaseModelAbstract instance — the
- * Subscription fixture is therefore the one App\Models\* alias that does
- * need to inherit the real Polis base. The
+ * Extends the concrete Polis\Models\Subscription\Subscription (which itself
+ * extends BaseModelAbstract) so it satisfies both SubscriptionRepositoryContract::update()
+ * (typed against BaseModelAbstract) and the ChargeRenewal command's
+ * Polis\Models\Subscription\Subscription type hints — faithfully mirroring
+ * production, where App\Models\Subscription\Subscription extends the Polis
+ * base. The
  * tests/Fixtures/Vendor/EloquentJoinTrait.php fixture stubs out the
  * BaseModelAbstract's missing AdminUI trait so the inheritance can
  * resolve in this package's standalone harness.
@@ -24,7 +26,7 @@ use Polis\Tests\Fixtures\Traits\MockeryFriendlyAttributesTrait;
  * purposes — Eloquent's __get falls back to the attributes array when no
  * matching relation/method exists, so reads continue to work.
  */
-class Subscription extends BaseModelAbstract
+class Subscription extends PolisSubscription
 {
     use MockeryFriendlyAttributesTrait;
 }
